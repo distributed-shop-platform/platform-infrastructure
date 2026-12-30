@@ -52,6 +52,44 @@ services:
 
     restart: unless-stopped
 
+  kafka-init:
+    image: apache/kafka:4.4.0
+    depends_on:
+      - kafka
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -e
+        for attempt in $$(seq 30); do
+          /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:19092 >/dev/null 2>&1 && break
+          sleep 2
+        done
+        for topic in order.events inventory.commands inventory.events inventory.events.dlt payment.commands payment.events shipping.commands shipping.events; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1
+        done
+    networks:
+      - distributed-shop
+
+  kafka-connect:
+    image: quay.io/debezium/connect:3.8.0.Final
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8083:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:19092
+      GROUP_ID: distributed-shop-connect
+      CONFIG_STORAGE_TOPIC: connect-configs
+      OFFSET_STORAGE_TOPIC: connect-offsets
+      STATUS_STORAGE_TOPIC: connect-status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+    networks:
+      - distributed-shop
+    restart: unless-stopped
+
 volumes:
   kafka_data:
     name: distributed-shop-kafka-data

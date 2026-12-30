@@ -255,3 +255,17 @@ Por ejemplo:
 ```
 
 Kafka utiliza esa `key` para determinar la partición destino. De esa forma, los eventos y comandos de un mismo `orderId` van siempre a la misma partición y conservan su orden cuando haya múltiples pedidos procesándose en paralelo.
+
+## 7) Kafka Connect (Debezium)
+
+`compose.yaml` incluye además:
+
+- `kafka-init`: crea los siete topics de la sección 6 si no existen y termina.
+- `kafka-connect`: Kafka Connect con Debezium 3.8, API REST en `http://localhost:8083`.
+
+```bash
+docker compose up -d
+curl http://localhost:8083/connectors
+```
+
+Cada servicio registra su propio conector desde su repositorio. Connect guarda la configuración (incluida la contraseña de la base de datos) en el topic `connect-configs`: válido solo para desarrollo local.
