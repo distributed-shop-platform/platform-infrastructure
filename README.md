@@ -192,3 +192,66 @@ docker compose exec kafka //opt/kafka/bin/kafka-console-consumer.sh --bootstrap-
 ```
 
 Al pertenecer a un grupo diferente, este consumidor también recibe todos los mensajes anteriores.
+
+## 6) Topics del proyecto (MVP)
+
+Dejamos de usar `test-events` y preparamos los canales de comunicación para los microservicios.
+
+### 6.1 Definición de topics
+
+Para el MVP vamos a utilizar estos siete topics:
+
+| Topic | Quién publica | Quién consume |
+| :--- | :--- | :--- |
+| `order.events` | Order | Analytics / Dashboard |
+| `inventory.commands` | Order | Inventory |
+| `inventory.events` | Inventory | Order |
+| `payment.commands` | Order | Payment |
+| `payment.events` | Payment | Order |
+| `shipping.commands` | Order | Shipping |
+| `shipping.events` | Shipping | Order |
+
+* **Commands:** Instrucciones que un servicio le envía a otro (ej. `ReserveStock`).
+* **Events:** Hechos que ya sucedieron (ej. `StockReserved`).
+
+`Order Service` actúa como orquestador de la Saga: envía los comandos y recibe los eventos con los resultados. Los microservicios no necesitan registrarse previamente en Kafka; simplemente se conectan al broker y operan sobre los topics correspondientes.
+
+### 6.2 Crear los topics
+
+Creamos cada topic con **3 particiones** (para distribuir mensajes y probar consumo concurrente) y **replication factor 1** (tenemos un solo broker local).
+
+En Git Bash, desde `platform-infrastructure`, ejecutar:
+
+```bash
+for topic in order.events inventory.commands inventory.events payment.commands payment.events shipping.commands shipping.events; do docker compose exec -T kafka //opt/kafka/bin/kafka-topics.sh --create --topic "\$topic" --bootstrap-server localhost:9092 --partitions 3 --replication-factor 1; done
+```
+
+### 6.3 Verificar los topics creados
+
+Listar todos los topics:
+
+```bash
+docker compose exec kafka //opt/kafka/bin/kafka-topics.sh --list --bootstrap-server localhost:9092
+```
+
+Inspeccionar el detalle y las 3 particiones de un topic en particular (por ejemplo, `inventory.commands`):
+
+```bash
+docker compose exec kafka //opt/kafka/bin/kafka-topics.sh --describe --topic inventory.commands --bootstrap-server localhost:9092
+```
+
+### 6.4 Decisión de arquitectura: Orden por `orderId`
+
+En los microservicios (Java), todos los mensajes relacionados con un mismo pedido deben utilizar `orderId` como **key** del mensaje.
+
+Por ejemplo:
+
+```json
+{
+  "orderId": "ORD-1001",
+  "productId": "PROD-20",
+  "quantity": 2
+}
+```
+
+Kafka utiliza esa `key` para determinar la partición destino. De esa forma, los eventos y comandos de un mismo `orderId` van siempre a la misma partición y conservan su orden cuando haya múltiples pedidos procesándose en paralelo.
